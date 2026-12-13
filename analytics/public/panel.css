@@ -1,0 +1,48 @@
+:root {
+  color-scheme: light dark;
+  --page: light-dark(#f8f7f4, #171715);
+  --surface: light-dark(#fffefa, #232320);
+  --ink: light-dark(#242620, #f3f2ea);
+  --muted: light-dark(#595b52, #bdbdb0);
+  --line: light-dark(#dadbd2, #414339);
+  --accent: light-dark(#285337, #aad6ad);
+  font: 16px system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--page);
+}
+
+body { margin: 0; }
+main { max-width: 56rem; margin: 3rem auto; padding: 0 1.25rem; }
+header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+header p { margin: 0 0 .35rem; color: var(--accent); font-weight: 650; }
+h1 { margin: 0 0 1.5rem; font-size: clamp(2rem, 5vw, 3rem); letter-spacing: -.04em; }
+h2 { margin: 2rem 0 .75rem; font-size: 1.25rem; }
+.hint, #status { color: var(--muted); font-size: .9rem; }
+#status:empty { display: none; }
+
+form { max-width: 28rem; }
+label { display: block; margin-bottom: .4rem; }
+.controls { display: flex; gap: .6rem; }
+input, button { font: inherit; padding: .6rem .75rem; border-radius: .6rem; }
+input { flex: 1; min-width: 0; border: 1px solid var(--line); background: var(--surface); color: inherit; }
+button { color: var(--page); background: var(--accent); border: 1px solid transparent; cursor: pointer; }
+#lock { flex: none; color: var(--ink); background: var(--surface); border-color: var(--line); }
+
+.summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .65rem; }
+.summary div { padding: .85rem; border: 1px solid var(--line); border-radius: .85rem; background: var(--surface); }
+.summary dt { color: var(--muted); font-size: .85rem; }
+.summary dd { margin: .25rem 0 0; font-size: 1.85rem; font-weight: 700; }
+.summary .live dd { color: var(--accent); }
+
+table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+th, td { padding: .65rem .4rem; border-bottom: 1px solid var(--line); }
+th { color: var(--muted); font-size: .85rem; }
+th:last-child, td:last-child { text-align: right; }
+meter { width: clamp(2rem, 15vw, 8rem); height: .7rem; margin-inline-start: .5rem; vertical-align: middle; }
+meter::-webkit-meter-optimum-value { background: var(--accent); }
+meter::-moz-meter-bar { background: var(--accent); }
+
+@media (max-width: 32rem) {
+  main { margin-top: 1.5rem; }
+  .summary .live { grid-column: 1 / -1; }
+}

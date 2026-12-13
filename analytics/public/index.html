@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Посещаемость · Расписание БРУ</title>
+<link rel="stylesheet" href="/panel.css">
+<script type="module" src="/panel.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <p>Расписание БРУ</p>
+      <h1>Посещаемость</h1>
+    </div>
+    <button id="lock" type="button" hidden>Выйти</button>
+  </header>
+  <form id="login">
+    <label for="token">Ключ доступа</label>
+    <div class="controls">
+      <input id="token" type="password" required autocomplete="current-password" spellcheck="false">
+      <button type="submit">Войти</button>
+    </div>
+  </form>
+  <p id="status" role="status"></p>
+  <section id="stats" aria-label="Статистика посещений" hidden>
+    <dl class="summary">
+      <div class="live"><dt>Сейчас онлайн</dt><dd id="online"></dd></div>
+      <div><dt>Посетили сегодня</dt><dd id="today"></dd></div>
+      <div><dt>Открытий сегодня</dt><dd id="opens"></dd></div>
+      <div><dt>Посетили за 7 дней</dt><dd id="week"></dd></div>
+      <div><dt>Посетили за 30 дней</dt><dd id="month"></dd></div>
+    </dl>
+    <p class="hint">Посетители считаются по браузерам. Онлайн — браузеры, в которых расписание было на видимой вкладке за последние 3 минуты. Даты по Минску.</p>
+    <h2>Последние 30 дней</h2>
+    <table>
+      <thead><tr><th scope="col">День</th><th scope="col">Посетители</th><th scope="col">Открытия</th></tr></thead>
+      <tbody id="history"></tbody>
+    </table>
+  </section>
+</main>
+</body>
+</html>

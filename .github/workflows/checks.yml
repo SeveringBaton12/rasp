@@ -15,9 +15,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
       - name: Regression and syntax checks
         run: |
           python3 -m unittest discover -s tests -v
           node tests/test_app.mjs
+          node --test tests/test_analytics.mjs
           node --check docs/app.js
+          node --check docs/analytics.js
+          node --check analytics/public/panel.js
           node --check docs/sw.js

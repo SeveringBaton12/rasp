@@ -1,7 +1,7 @@
 'use strict'
-const CACHE = 'rasp-offline-v2'
+const CACHE = 'rasp-offline-v3'
 const BASE = new URL('.', self.location.href)
-const SHELL = ['', 'index.html', 'style.css', 'app.js', 'icon.svg', 'manifest.webmanifest']
+const SHELL = ['', 'index.html', 'style.css', 'app.js', 'analytics.js', 'icon.svg', 'manifest.webmanifest']
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL.map(path => new URL(path, BASE).href))).then(() => self.skipWaiting()))
 })

@@ -54,6 +54,28 @@ jobs:
         run: |
           python3 scripts/sync.py ${{ github.event_name != 'schedule' && '--force' || '' }}
 
+      - name: Configure analytics
+        if: ${{ vars.RASP_ANALYTICS_URL != '' }}
+        env:
+          ANALYTICS_URL: ${{ vars.RASP_ANALYTICS_URL }}
+        run: |
+          python3 - <<'PY'
+          import html
+          import os
+          from pathlib import Path
+          from urllib.parse import urlsplit
+
+          url = urlsplit(os.environ["ANALYTICS_URL"].strip())
+          if url.scheme != "https" or not url.hostname or url.path not in ("", "/") or url.query or url.fragment or url.username is not None:
+              raise SystemExit("RASP_ANALYTICS_URL must be an HTTPS origin")
+          page = Path("docs/index.html")
+          endpoint = html.escape(f"{url.scheme}://{url.netloc}/event", quote=True)
+          page.write_text(page.read_text().replace(
+              '<meta name="rasp-analytics" content="">',
+              f'<meta name="rasp-analytics" content="{endpoint}">',
+          ))
+          PY
+
       - uses: actions/upload-pages-artifact@v3
         with:
           path: docs

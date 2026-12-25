@@ -178,28 +178,16 @@ function compareGroups(data, lessons, day) {
   metric('compare')
 }
 
-let installPrompt
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e })
-window.addEventListener('appinstalled', () => { installPrompt = null; metric('install') })
-function widgetDialog() {
+const insideApp = /PairsAndroid\//.test(navigator.userAgent || '')
+window.addEventListener('beforeinstallprompt', event => event.preventDefault())
+function appDialog() {
   const repo = 'https://github.com/SeveringBaton12/rasp-widget'
-  modal('Виджет для Android', `<p>Ближайшая пара, время и аудитория прямо на рабочем столе. Для Android 8 и новее.</p>
-    <div class="tools"><a class="btn on" href="${repo}/releases/latest/download/pairs-widget.apk" rel="noreferrer">Скачать APK с GitHub ↓</a>
-    <a class="btn" href="${repo}" target="_blank" rel="noopener noreferrer">Исходный код ↗</a></div>
-    <p>После установки удерживайте свободное место на рабочем столе. Откройте «Виджеты», выберите «пары. · БРУ» и укажите группу и подгруппу.</p>
-    <p>Виджет обновляется примерно раз в 30 минут. При нажатии открывается сайт.</p>
-    <a href="${repo}/releases/latest" target="_blank" rel="noopener noreferrer">Версия и контрольная сумма ↗</a>`)
-}
-
-function installSite() {
-  if (installPrompt) {
-    installPrompt.prompt()
-    installPrompt = null
-    return
-  }
-  modal('Установить «пары.»', `<p>На iPhone откройте сайт в Safari, нажмите «Поделиться» и выберите «На экран Домой».</p>
-    <p>В Chrome откройте меню браузера и выберите «Установить приложение» или «Добавить на главный экран».</p>
-    <p>Для офлайн-доступа заранее откройте нужное расписание с подключением к сети.</p>`)
+  modal('«пары.» для Android', `<p>Расписание, сессия, избранное и календарь в одном приложении. Для Android 8 и новее.</p>
+    <div class="tools"><a class="btn on" href="${repo}/releases/download/v2.0.0/pairs-app.apk" rel="noreferrer">Скачать APK с GitHub ↓</a>
+    <a class="btn" href="${repo}/tree/v2.0.0" target="_blank" rel="noopener noreferrer">Исходный код ↗</a></div>
+    <p>Откройте скачанный APK и установите приложение. Если у вас уже есть виджет версии 1.0, просто обновите его.</p>
+    <p>Виджет входит в приложение и следует теме телефона. Чтобы добавить его, удерживайте свободное место на рабочем столе и выберите «Виджеты» → «пары. · БРУ».</p>
+    <a href="${repo}/releases/tag/v2.0.0" target="_blank" rel="noopener noreferrer">Версия и контрольная сумма ↗</a>`)
 }
 
 function campusMap() {
@@ -216,7 +204,7 @@ function scheduleActions(kind, data, view, lessons, sub, go, redraw) {
     <button id="share-link">Поделиться · QR-код</button><button id="feed">Календарь и напоминания</button>
     ${kind === 'g' ? '<button id="compare">Сравнить с другой группой</button>' : ''}
     <button id="rooms">Свободные аудитории</button><button id="campus">Корпуса на карте</button>
-    <button id="widget">Виджет Android · скачать APK</button><button id="install">Установить сайт</button></div>
+    ${insideApp ? '' : '<button id="install">Скачать приложение для Android</button>'}</div>
     ${data.source ? `<p><a href="${esc(data.source)}" target="_blank" rel="noopener">Открыть источник БРУ ↗</a></p>` : ''}`)
   const date = box.querySelector('input')
   date.onchange = () => {
@@ -235,7 +223,7 @@ function scheduleActions(kind, data, view, lessons, sub, go, redraw) {
     feed: () => calendarDialog(kind, data, sub),
     compare: () => compareGroups(data, lessons, view.day),
     rooms: () => freeRooms(view.day),
-    campus: campusMap, install: installSite, widget: widgetDialog,
+    campus: campusMap, install: appDialog,
   }
   box.querySelector('.action-list').onclick = e => {
     if (actions[e.target.id]) {

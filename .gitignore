@@ -4,3 +4,5 @@ previews/
 .wrangler/
 .dev.vars*
 docs/sitemap.xml
+widget/*.apk
+widget/*.idsig

@@ -30,7 +30,14 @@ async function record(request, db, now) {
     length += value.length
   }
   if (length !== bytes.length) return false
-  const match = /^([op]):([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(new TextDecoder().decode(bytes))
+  const value = new TextDecoder().decode(bytes)
+  if (value.startsWith('f:')) {
+    const name = value.slice(2).trimEnd()
+    if (!features.has(name)) return false
+    await countFeature(db, name, now)
+    return true
+  }
+  const match = /^([op]):([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})$/.exec(value)
   if (!match) return false
   const [, event, visitor] = match
   await db.prepare(`
@@ -38,7 +45,116 @@ async function record(request, db, now) {
     ON CONFLICT (day, visitor) DO UPDATE SET
       seen = MAX(visitors.seen, excluded.seen), opens = visitors.opens + excluded.opens
   `).bind(day(now), visitor, now, Number(event === 'o')).run()
+  if (event === 'o') await countFeature(db, 'hour-' + new Date(now + 3 * 3600000).getUTCHours(), now)
   return true
+}
+
+const features = new Set(['g', 't', 'r', 'session', 'share', 'calendar', 'compare', 'free', 'miss', 'save', 'install', 'mobile', 'desktop', 'search'])
+
+async function countFeature(db, name, now) {
+  await db.prepare(`INSERT INTO usage (day,feature,total) VALUES (?,?,1)
+    ON CONFLICT(day,feature) DO UPDATE SET total=total+1`).bind(day(now), name).run()
+}
+
+// Linear counting. Store a daily bitmap, never a long-term list of browser IDs.
+const size = 16384
+function bitmap(ids) {
+  const bits = new Uint8Array(size / 8)
+  for (const id of ids) {
+    const n = parseInt(id.slice(0, 4), 16) % size
+    bits[n >> 3] |= 1 << (n & 7)
+  }
+  return btoa(String.fromCharCode(...bits))
+}
+
+function estimate(rows) {
+  const bits = new Uint8Array(size / 8)
+  for (const row of rows) {
+    const bytes = atob(row.buckets)
+    for (let i = 0; i < bytes.length; i++) bits[i] |= bytes.charCodeAt(i)
+  }
+  let occupied = 0
+  for (let byte of bits) while (byte) { occupied++; byte &= byte - 1 }
+  return occupied === size ? null : Math.round(-size * Math.log1p(-occupied / size))
+}
+
+async function archive(db, now) {
+  const { results } = await db.prepare(`SELECT day, visitor, opens FROM visitors
+    WHERE day < ? AND day NOT IN (SELECT day FROM daily) ORDER BY day`).bind(day(now)).all()
+  const byDay = new Map()
+  for (const row of results) {
+    if (!byDay.has(row.day)) byDay.set(row.day, [])
+    byDay.get(row.day).push(row)
+  }
+  for (const [date, records] of byDay) {
+    await db.prepare('INSERT OR IGNORE INTO daily VALUES (?,?,?,?)')
+      .bind(date, records.length, records.reduce((sum, r) => sum + r.opens, 0), bitmap(records.map(r => r.visitor))).run()
+  }
+  await db.prepare('DELETE FROM visitors WHERE day < ?').bind(day(now, 29)).run()
+  await db.prepare('DELETE FROM daily WHERE day < ?').bind(day(now, 364)).run()
+  await db.prepare('DELETE FROM usage WHERE day < ?').bind(day(now, 364)).run()
+}
+
+async function insights(db, now) {
+  const [retention, usage, past, current, health, cohorts] = await db.batch([
+    db.prepare(`WITH active AS (
+      SELECT visitor, COUNT(*) AS days, MIN(day) AS firstDay, MAX(day) AS lastDay,
+        MAX(day BETWEEN ?1 AND ?2) AS previous
+      FROM visitors WHERE day >= ?3 GROUP BY visitor)
+      SELECT COUNT(CASE WHEN days>1 THEN 1 END) AS repeatVisitors,
+        COUNT(CASE WHEN days>=5 THEN 1 END) AS regular,
+        COUNT(CASE WHEN firstDay>=?4 THEN 1 END) AS newWeek,
+        SUM(previous) AS priorWeek,
+        COUNT(CASE WHEN previous AND lastDay>=?4 THEN 1 END) AS bothWeeks FROM active`)
+      .bind(day(now,13), day(now,7), day(now,29), day(now,6)),
+    db.prepare('SELECT feature, SUM(total) AS total FROM usage WHERE day >= ? GROUP BY feature').bind(day(now,29)),
+    db.prepare('SELECT * FROM daily WHERE day >= ? ORDER BY day').bind(day(now,364)),
+    db.prepare('SELECT visitor, day FROM visitors WHERE day >= ? AND day NOT IN (SELECT day FROM daily)').bind(day(now,29)),
+    db.prepare('SELECT message,checked FROM health WHERE id = ?').bind(1),
+    db.prepare(`WITH first_seen AS (SELECT visitor,MIN(day) AS first FROM visitors WHERE day >= ?1 GROUP BY visitor)
+      SELECT r.n, COUNT(f.visitor) AS base, COUNT(v.visitor) AS kept
+      FROM (SELECT 1 AS n UNION ALL SELECT 7 UNION ALL SELECT 14) r
+      LEFT JOIN first_seen f ON date(f.first,'+'||r.n||' days') < ?2
+      LEFT JOIN visitors v ON v.day=date(f.first,'+'||r.n||' days') AND v.visitor=f.visitor GROUP BY r.n`)
+      .bind(day(now,29), day(now)),
+  ])
+  const rows = [...past.results, { day:day(now), buckets:bitmap(current.results.map(r => r.visitor)) }]
+  const hours = Array(24).fill(0)
+  for (const row of usage.results) if (row.feature.startsWith('hour-')) hours[Number(row.feature.slice(5))] = row.total
+  return { ...retention.results[0], cohorts:cohorts.results, hours,
+    usage:usage.results.filter(r => features.has(r.feature)), health:health.results[0] || null,
+    quarter:estimate(rows.filter(r => r.day >= day(now,89))), year:estimate(rows),
+    archive:past.results.map(({day, visitors, opens}) => ({day, visitors, opens})) }
+}
+
+async function monitor(env, now) {
+  const db = env.DB
+  const previous = await db.prepare('SELECT dispatched FROM health WHERE id = ?').bind(1).all()
+  let dispatched = previous.results[0]?.dispatched || 0
+  let message
+  try {
+    const get = async url => {
+      const response = await fetch(url, { signal: AbortSignal.timeout(12000), headers: { 'Cache-Control':'no-cache' } })
+      if (!response.ok) throw Error()
+      return response
+    }
+    const published = await (await get(env.INDEX_URL)).json()
+    const source = await (await get('https://rasp.bru.by/index.html')).text()
+    const generated = /Сгенерировано:\s*([\d.]+ [\d:]+)/.exec(source)?.[1]
+    if (!generated) throw Error()
+    const changed = generated !== published.generated
+    const late = now - Date.parse(published.checked) > 12 * 3600000
+    message = changed ? 'У БРУ есть новая версия' : late ? 'Проверка публикации задерживается' : 'Версия совпадает с БРУ'
+    if ((changed || late) && env.DISPATCH_TOKEN && now - dispatched > 3600000) {
+      const res = await fetch('https://api.github.com/repos/SeveringBaton12/rasp/actions/workflows/sync.yml/dispatches', {
+        method:'POST', headers:{ 'User-Agent':'rasp-monitor', Authorization:'Bearer ' + env.DISPATCH_TOKEN,
+          'Content-Type':'application/json' }, body:JSON.stringify({ ref:'main', inputs:{ monitor:'true' } }),
+      })
+      if (res.ok) { dispatched = now; message += ' · запущена проверка' }
+      else message += ' · запуск не удался'
+    }
+  } catch { message = 'Не удалось сверить сайт с БРУ' }
+  await db.prepare('INSERT OR REPLACE INTO health VALUES (1,?,?,?)').bind(now, message, dispatched).run()
 }
 
 async function stats(db, now) {
@@ -82,9 +198,9 @@ export default {
     }
 
     if (request.method !== 'GET') return response(405, { Allow: 'GET' })
-    if (pathname === '/api/stats') {
+    if (pathname === '/api/stats' || pathname === '/api/insights') {
       if (!authorized(request, env.ADMIN_TOKEN)) return response(401)
-      return Response.json(await stats(env.DB, Date.now()), {
+      return Response.json(await (pathname === '/api/stats' ? stats : insights)(env.DB, Date.now()), {
         headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
       })
     }
@@ -99,7 +215,8 @@ export default {
     return result
   },
 
-  async scheduled(_event, env) {
-    await env.DB.prepare('DELETE FROM visitors WHERE day < ?').bind(day(Date.now(), 29)).run()
+  async scheduled(event, env) {
+    if (event?.cron === '37 * * * *') return monitor(env, Date.now())
+    await archive(env.DB, Date.now())
   },
 }

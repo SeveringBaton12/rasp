@@ -46,3 +46,9 @@ meter::-moz-meter-bar { background: var(--accent); }
   main { margin-top: 1.5rem; }
   .summary .live { grid-column: 1 / -1; }
 }
+select { font:inherit; border:1px solid var(--line); padding:.45rem; border-radius:.6rem; color:inherit; background:var(--surface); }
+#sync { padding:1rem; border-radius:.75rem; background:var(--surface); color:var(--accent); }
+#features dd { font-size:1.35rem; }
+.hours { display:grid; grid-template-columns:repeat(auto-fit,minmax(7rem,1fr)); gap:.65rem; }
+.hours span { font-size:.8rem; color:var(--muted); }
+.hours meter { display:block; margin:0; width:100%; }

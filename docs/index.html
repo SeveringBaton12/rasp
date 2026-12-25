@@ -10,6 +10,8 @@
 <meta name="theme-color" content="#171715" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="icon.svg" type="image/svg+xml">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="sitemap" href="sitemap.xml" type="application/xml">
 <link rel="stylesheet" href="style.css">
 <script>try{var t=localStorage.getItem('rasp.theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 </head>
@@ -34,7 +36,7 @@
     <span class="top-caption">Белорусско-Российский университет<span>Расписание занятий</span></span>
     <div class="search">
       <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-      <input id="q" type="search" placeholder="Группа, фамилия или аудитория" autocomplete="off" aria-label="Поиск расписания" role="combobox" aria-autocomplete="list" aria-controls="results" aria-expanded="false">
+      <input id="q" type="search" placeholder="Найти расписание" autocomplete="off" aria-label="Поиск расписания" role="combobox" aria-autocomplete="list" aria-controls="results" aria-expanded="false">
       <div id="results" class="results" role="listbox" aria-label="Результаты поиска" hidden></div>
     </div>
     <button id="theme" class="icon-btn" aria-label="Сменить тему" title="Сменить тему">
@@ -44,6 +46,8 @@
 </header>
 <main id="app" tabindex="-1"><p class="loading">Загрузка…</p></main>
 <footer class="foot" id="foot"></footer>
+<script src="vendor/qrcode.js"></script>
+<script src="tools.js"></script>
 <script src="app.js"></script>
 <script src="analytics.js" defer></script>
 </body>

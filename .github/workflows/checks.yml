@@ -24,6 +24,7 @@ jobs:
           node tests/test_app.mjs
           node --test tests/test_analytics.mjs
           node --check docs/app.js
+          node --check docs/tools.js
           node --check docs/analytics.js
           node --check analytics/public/panel.js
           node --check docs/sw.js

@@ -6,6 +6,11 @@ on:
   schedule:
     - cron: '7 * * * *'
   workflow_dispatch:
+    inputs:
+      monitor:
+        description: Check only when the source has changed
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,7 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
+      url: ${{ steps.deploy.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
 
@@ -30,13 +35,14 @@ jobs:
           python3 -m unittest discover -s tests -v
           node tests/test_app.mjs
           node --check docs/app.js
+          node --check docs/tools.js
           node --check docs/sw.js
 
       - uses: actions/cache@v4
         with:
           path: docs/data
-          key: timetable-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: timetable-
+          key: timetable-session-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: timetable-session-v1-
 
       # The data is not kept in git: what the site serves now is the last sync
       - name: Fetch the data the site serves now
@@ -52,7 +58,10 @@ jobs:
       - name: Sync with rasp.bru.by
         shell: bash
         run: |
-          python3 scripts/sync.py ${{ github.event_name != 'schedule' && '--force' || '' }}
+          python3 scripts/sync.py ${{ github.event_name != 'schedule' && !inputs.monitor && '--force' || '' }}
+
+      - name: Build subscriptions and group pages
+        run: python3 scripts/publish.py
 
       - name: Configure analytics
         if: ${{ vars.RASP_ANALYTICS_URL != '' }}
@@ -81,4 +90,13 @@ jobs:
           path: docs
 
       - id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Wait for Pages artifact
+        if: steps.deploy.outcome == 'failure'
+        run: sleep 45
+
+      - id: retry
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4

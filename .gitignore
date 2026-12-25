@@ -3,3 +3,4 @@ __pycache__/
 previews/
 .wrangler/
 .dev.vars*
+docs/sitemap.xml

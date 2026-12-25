@@ -9,7 +9,7 @@ const KINDS = { g: 'Группы', t: 'Преподаватели', r: 'Ауди
 const DAYS = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб']
 const DAYS_FULL = ['Воскресенье', 'Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота']
 const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря']
-const STALE_AFTER_HOURS = 30
+const STALE_AFTER_HOURS = 12
 // The university's bell schedule; a lesson's own times win when it has them
 const PAIRS = { 1: ['08:30', '10:05'], 2: ['10:25', '12:00'], 3: ['12:30', '14:05'], 4: ['14:20', '15:55'], 5: ['16:05', '17:40'], 6: ['17:50', '19:25'], 7: ['19:35', '21:10'] }
 // Pairs shown even when the week has nothing that late
@@ -90,7 +90,7 @@ function span(mins) {
 
 function lessonKey(lesson) {
   return JSON.stringify([lesson.d, lesson.n, lesson.s, lesson.e, lesson.subj,
-    lesson.type, lesson.teacher, lesson.room, lesson.sub, lesson.groups])
+    lesson.type, lesson.teacher, lesson.room, lesson.sub, lesson.groups, lesson.note || ''])
 }
 
 function changesBetween(before, after) {
@@ -109,8 +109,11 @@ async function getJson(path, signal) {
     const changes = cached?.data?.lessons && data.lessons
       ? changesBetween(cached.data.lessons, data.lessons) : null
     if (!offline) {
-      if (changes && (changes.added.length || changes.removed.length))
-        store.set('changes:' + path, { ...changes, at: Date.now() })
+      if (changes && (changes.added.length || changes.removed.length)) {
+        const previous = store.get('changes:' + path)
+        const history = previous ? [{ added: previous.added, removed: previous.removed, at: previous.at }, ...(previous.history || [])] : []
+        store.set('changes:' + path, { ...changes, at: Date.now(), history: history.filter(x => Date.now() - x.at < 7 * 86400000).slice(0, 9) })
+      }
       store.set('cache:' + path, { data, at: Date.now() })
     }
     return data
@@ -124,17 +127,17 @@ async function getJson(path, signal) {
   }
 }
 
-function changesHtml(kind, data) {
+function changesHtml(kind, data, sub) {
   const changes = store.get(`changes:data/${kind}/${encodeURIComponent(data.id)}.json`)
-  if (!changes || Date.now() - changes.at > 7 * 86400000) return ''
-  const relevant = list => list.filter(l => l.d >= minskNow().date)
-  const added = relevant(changes.added)
-  const removed = relevant(changes.removed)
-  if (!added.length && !removed.length) return ''
-  const rows = (list, label) => list.map(l => `<li><span>${label}</span> ${esc(shortDate(l.d))} · ${esc(l.s)} · ${esc(l.subj)}${l.room ? ' · ' + esc(l.room) : ''}</li>`).join('')
-  return `<details class="changes"><summary>Есть изменения <span>+${added.length} / −${removed.length}</span></summary>
-    <p>По сравнению с расписанием, которое вы открывали раньше. Перенос показан как отмена и новое занятие.</p>
-    <ul>${rows(added, 'Добавлено')}${rows(removed, 'Убрано')}</ul></details>`
+  if (!changes) return ''
+  const rows = (items, label) => items.filter(l => matchesSub(l, sub)).map(l =>
+    `<li><b>${label}</b> · ${shortDate(l.d)} · ${l.s} · ${esc(l.subj)} · ${esc(l.room)} ${esc(l.sub)}</li>`).join('')
+  const entries = [changes, ...(changes.history || [])].filter(v => Date.now() - v.at < 7 * 86400000).map(v => {
+    const body = rows(v.added, 'Добавлено') + rows(v.removed, 'Убрано')
+    return body ? `<p>${new Date(v.at).toLocaleString('ru-RU')}</p><ul>${body}</ul>` : ''
+  }).join('')
+  return entries ? `<details class="changes"><summary>История изменений за 7 дней</summary>
+    <p>По открытым на этом устройстве версиям. Перенос отображается как удаление и добавление.</p>${entries}</details>` : ''
 }
 
 const link = (kind, id, label) => `<a href="#/${kind}/${encodeURIComponent(id)}">${esc(label)}</a>`
@@ -228,7 +231,14 @@ function showResults() {
   input.removeAttribute('aria-activedescendant')
 }
 
-input.addEventListener('input', showResults)
+let searchTimer
+input.addEventListener('input', () => {
+  showResults()
+  clearTimeout(searchTimer)
+  if (input.value.trim()) searchTimer = setTimeout(() => {
+    if (!results.hidden) metric(results.querySelector('a') ? 'search' : 'miss')
+  }, 1000)
+})
 input.addEventListener('focus', showResults)
 input.addEventListener('keydown', event => {
   if (results.hidden) return
@@ -247,6 +257,8 @@ input.addEventListener('keydown', event => {
     items[next].scrollIntoView({ block: 'nearest' })
   } else if (event.key === 'Enter') {
     const target = items[at] ?? items[0]
+    clearTimeout(searchTimer)
+    metric(target ? 'search' : 'miss')
     if (target) location.hash = target.getAttribute('href')
   } else if (event.key === 'Escape') {
     input.blur()
@@ -275,7 +287,6 @@ document.getElementById('theme').addEventListener('click', () => {
 function renderHome(tab) {
   document.body.dataset.page = 'home'
   document.title = 'Все расписания · пары. БРУ'
-  const mine = store.get('my')
   const tabs = [['full', 'Дневная форма'], ['part', 'Заочная форма'], ['t', 'Преподаватели'], ['r', 'Аудитории']]
   let body = ''
   if (tab === 't') {
@@ -321,16 +332,21 @@ function renderHome(tab) {
       )
       .join('')
   }
-  const saved = mine && (mine.kind === 'g' ? index.groups : index.teachers).find(item => item.id === mine.id)
   app.innerHTML = `
     <div class="hello catalog-header">
       <div><h1>Расписание занятий</h1><p>Группы, преподаватели и аудитории БРУ</p></div>
-      ${saved ? `<a class="favorite-shortcut" href="#/${mine.kind}/${encodeURIComponent(mine.id)}">${ICONS.star}<span>Сохранённое расписание <b>${esc(saved.name)}</b></span></a>` : `<span class="catalog-count">${index.groups.length} групп · ${index.teachers.length} преподавателей</span>`}
+      <span class="catalog-count">${index.groups.length} групп · ${index.teachers.length} преподавателей</span>
     </div>
+    ${shortcuts()}
+    <div class="tools home-tools"><button class="btn" id="free">Свободные аудитории</button>
+    <button class="btn" id="install">Установить приложение</button><button class="btn" id="map">Корпуса на карте</button></div>
     <div class="tabs" role="tablist">${tabs
       .map(([id, label]) => `<button class="tab" role="tab" aria-selected="${id === tab}" data-tab="${id}">${label}</button>`)
       .join('')}</div>
     <div class="directory-body">${body}</div>`
+  app.querySelector('#install').onclick = installSite
+  app.querySelector('#map').onclick = campusMap
+  app.querySelector('#free').onclick = () => freeRooms()
   const sectionKey = 'sections:' + tab
   const openSections = new Set(store.get(sectionKey) || [])
   app.querySelectorAll('details.faculty').forEach(section => {
@@ -377,16 +393,16 @@ function lessonHtml(kind, lesson, state) {
   }
   const sub = kind !== 'r' && lesson.sub ? ` <em>· ${esc(kind === 'g' ? 'подгруппа ' + lesson.sub.split('-').pop() : lesson.sub)}</em>` : ''
   return `<div class="lesson t-${esc(lesson.type)} ${state}" data-date="${esc(lesson.d)}" data-start="${esc(lesson.s)}" data-end="${esc(lesson.e)}">
-    <div class="subj">${esc(lesson.subj)}${state.includes('changed') ? '<small class="change-badge">Новое / изменено</small>' : ''}</div><div class="kind">${esc(lesson.label)}${sub}</div><div class="who">${who}</div>
+    <div class="subj">${esc(lesson.subj)}${state.includes('changed') ? '<small class="change-badge">Новое / изменено</small>' : ''}</div><div class="kind">${esc(lesson.label)}${sub}</div><div class="who">${who}</div>${lesson.note ? `<p class="caution">${esc(lesson.note)}</p>` : ''}
   </div>`
 }
 
 function nowCard(kind, lessons) {
   const now = minskNow()
   const current = lessons.filter(l => l.d === now.date && minutes(l.s) <= now.minutes && now.minutes < minutes(l.e))
-  const next = lessons.find(l => l.d > now.date || (l.d === now.date && minutes(l.s) > now.minutes))
-  if (current.length === 0 && !next) return ''
-  const place = lesson => [kind === 't' ? lesson.sub || lesson.groups : lesson.teacher, lesson.room].filter(Boolean).join(' · ')
+  const upcoming = lessons.find(l => l.d > now.date || (l.d === now.date && minutes(l.s) > now.minutes))
+  if (current.length === 0 && !upcoming) return ''
+  const place = lesson => [kind === 'g' && lesson.sub ? 'Подгруппа ' + lesson.sub.split('-').pop() : '', kind === 't' ? lesson.sub || lesson.groups : lesson.teacher, lesson.room, lesson.note].filter(Boolean).join(' · ')
   let html = ''
   for (const lesson of current) {
     const total = minutes(lesson.e) - minutes(lesson.s)
@@ -396,7 +412,7 @@ function nowCard(kind, lessons) {
       <span class="nowwhen">до ${lesson.e} · ещё ${span(total - done)}</span></div>
       <div class="bar"><i style="width:${Math.round((done / total) * 100)}%"></i></div>`
   }
-  if (next) {
+  for (const next of lessons.filter(l => l.d === upcoming?.d && l.s === upcoming.s)) {
     const days = Math.round((toDate(next.d) - toDate(now.date)) / 86400000)
     const when =
       days === 0
@@ -406,8 +422,15 @@ function nowCard(kind, lessons) {
           : `${DAYS[weekday(next.d)]}, ${dayMonth(next.d)} в ${next.s}`
     html += `<div class="nowrow"><span class="nowlabel">Далее</span>
       <span class="nowwhat">${esc(next.subj)}<small>${esc(next.label)} · ${esc(place(next))}</small></span>
-      <span class="nowwhen">${when}</span></div>`
+      <button class="nowwhen" data-jump="${next.d}">${when} →</button></div>`
   }
+  const left = lessons.filter(l => l.d === now.date && minutes(l.e) > now.minutes)
+  const count = new Set(left.map(l => l.s)).size
+  if (current.length && upcoming?.d === now.date) {
+    const pause = minutes(upcoming.s) - Math.max(...current.map(l => minutes(l.e)))
+    if (pause > 0) html += `<small class="remaining">Перемена · ${span(pause)}</small>`
+  }
+  if (count) html += `<small class="remaining">До конца дня · ${count} ${plural(count, 'пара', 'пары', 'пар')} · до ${left.at(-1).e}</small>`
   return `<div class="nowcard ${current.length ? 'live' : ''}"><div class="nowcard-icon" aria-hidden="true">↗</div><div class="nowcard-content">${html}</div></div>`
 }
 
@@ -415,11 +438,14 @@ function renderSchedule(kind, data, view) {
   document.body.dataset.page = 'schedule'
   views.set(`${kind}/${data.id}`, view)
   const now = minskNow()
-  const mine = store.get('my')
-  const isMine = mine && mine.kind === kind && mine.id === data.id
+  const isMine = favorites().some(item => item.kind === kind && item.id === data.id)
+  const sub = data.subs?.includes(store.get('sub:' + data.id)) ? store.get('sub:' + data.id) : ''
+  const session = kind === 'g' && view.mode === 'session'
+  const compact = Boolean(store.get('compact'))
   const recentChanges = store.get(`changes:data/${kind}/${encodeURIComponent(data.id)}.json`)
   const changedKeys = new Set(recentChanges && Date.now() - recentChanges.at < 7 * 86400000 ? recentChanges.added.map(lessonKey) : [])
-  const lessons = [...data.lessons]
+  const allLessons = data.lessons.filter(l => matchesSub(l, sub))
+  const lessons = allLessons.filter(l => view.mode !== 'classes' || !isAssessment(l))
     .sort((a, b) => (a.d + a.s).localeCompare(b.d + b.s) || (a.sub ?? '').localeCompare(b.sub ?? ''))
 
   // Weeks the data covers
@@ -429,6 +455,12 @@ function renderSchedule(kind, data, view) {
   for (let monday = mondayOf(first); monday <= last; monday = addDays(monday, 7)) weeks.push(monday)
 
   const thisMonday = mondayOf(now.date)
+  if (view.linkDate && /^\d{4}-\d{2}-\d{2}$/.test(view.linkDate) && Number.isFinite(+toDate(view.linkDate)) &&
+      toIso(toDate(view.linkDate)) === view.linkDate && (weeks.includes(mondayOf(view.linkDate)) || mondayOf(view.linkDate) === thisMonday)) {
+    view.day = view.linkDate
+    view.week = mondayOf(view.day)
+  }
+  delete view.linkDate
   if (!weeks.includes(thisMonday)) { weeks.push(thisMonday); weeks.sort() }
 
   const upcoming = lessons.find(l => l.d >= now.date)?.d
@@ -447,6 +479,7 @@ function renderSchedule(kind, data, view) {
     view.day = (want ?? days.find(day => day.list.length > 0) ?? days[0]).date
   }
 
+  const empty = !days.find(day => day.date === view.day)?.list.length
   const meta =
     kind === 'g'
       ? [data.faculty, data.course, data.form === 'part' ? 'заочная форма' : ''].filter(Boolean).join(' · ')
@@ -489,14 +522,22 @@ function renderSchedule(kind, data, view) {
     <div class="head">
       <div><div class="eyebrow">${kind === 'g' ? 'РАСПИСАНИЕ ГРУППЫ' : kind === 't' ? 'РАСПИСАНИЕ ПРЕПОДАВАТЕЛЯ' : 'ЗАНЯТОСТЬ АУДИТОРИИ'}</div><h1>${esc(data.name)}</h1><div class="meta">${esc(meta)}</div></div>
       <div class="actions">
-        ${kind !== 'r' ? `<button title="Запомнить расписание" aria-label="Запомнить расписание" class="btn ${isMine ? 'on' : ''}" id="mine" aria-pressed="${Boolean(isMine)}">${ICONS.star}<span>${isMine ? 'В избранном' : 'Запомнить'}</span></button>` : ''}
+        <button title="Запомнить расписание" aria-label="Запомнить расписание" class="btn ${isMine ? 'on' : ''}" id="mine" aria-pressed="${Boolean(isMine)}">${ICONS.star}<span>${isMine ? 'В избранном' : 'Запомнить'}</span></button>
         <a class="btn" href="#/all" aria-label="На главную" title="На главную">${ICONS.home}<span>На главную</span></a>
       </div>
     </div>
-    ${changesHtml(kind, data)}
-    <div id="now">${nowCard(kind, lessons)}</div>
+    <div class="tools controls-row">
+      ${kind === 'g' ? `<div class="modes">${[['all','Всё'],['classes','Занятия'],['session','Сессия']].map(([key,title]) =>
+        `<button data-mode="${key}" aria-pressed="${(view.mode || 'all') === key}">${title}</button>`).join('')}</div>` : ''}
+      ${data.subs?.length ? `<select id="sub" aria-label="Подгруппа"><option value="">Все подгруппы</option>${data.subs.map(x => `<option value="${esc(x)}" ${x === sub ? 'selected' : ''}>Подгруппа ${esc(x.split('-').pop())}</option>`).join('')}</select>` : ''}
+      <button class="btn" id="more" aria-label="Действия с расписанием">•••</button>
+    </div>
+    ${changesHtml(kind, data, sub)}
+    <div id="now" ${session ? 'hidden' : ''}>${nowCard(kind, lessons)}</div>
+    ${session ? sessionList(lessons, data, now) : ''}
+    <div ${session ? 'hidden' : ''}>
     <div class="schedule-section-title"><h2>Расписание занятий</h2><div class="schedule-legend"><span class="legend-lecture">Лекции</span><span class="legend-practice">Практики</span><span class="legend-lab">Лабораторные</span></div></div>
-    <section class="timetable" aria-label="Расписание занятий"><div class="weeknav">
+    <section class="timetable ${compact ? 'compact' : ''} ${empty ? 'no-day' : ''}" aria-label="Расписание занятий"><div class="weeknav">
       <button id="prev" aria-label="Предыдущая неделя" ${at <= 0 ? 'disabled' : ''}>${ICONS.left}<span>Назад</span></button>
       <div class="title">${dayMonth(view.week)} – ${dayMonth(weekEnd)}<small>${
         view.week === mondayOf(now.date) ? 'текущая неделя' : view.week === addDays(mondayOf(now.date), 7) ? 'следующая неделя' : data.label && data.form === 'part' ? esc(data.label) : ' '
@@ -510,11 +551,15 @@ function renderSchedule(kind, data, view) {
           `<button role="tab" data-day="${date}" aria-selected="${date === view.day}" class="${list.length ? 'has' : ''} ${date === now.date ? 'today' : ''}"><span>${DAYS[weekday(date)]}</span><b>${Number(date.slice(8))}</b><i></i></button>`,
       )
       .join('')}</div>
-    ${!days.find(day => day.date === view.day)?.list.length ? `<div class="empty-day"><span>${view.day < first || view.day > last ? 'На этот день расписание ещё не опубликовано' : view.day === now.date ? 'Сегодня занятий нет' : 'В этот день занятий нет'}</span>${lessons.some(l => l.d > view.day) ? '<button id="upcoming">К ближайшему учебному дню →</button>' : ''}</div>` : ''}
-    <div class="grid" style="--days:${days.length}">${grid}</div></section>`
+    ${empty ? `<div class="empty-day"><span>${!data.lessons.length ? 'За этот период в источнике нет записей' : view.day < first || view.day > last ? 'На этот день расписание ещё не опубликовано' : view.day === now.date ? 'Сегодня занятий нет' : 'В этот день занятий нет'}</span>${lessons.some(l => l.d > view.day) ? '<button id="upcoming">К ближайшему учебному дню →</button>' : ''}</div>` : ''}
+    <div class="grid" style="--days:${days.length}">${grid}</div></section></div>
+    <div class="tools bottom-tools"><button class="btn" id="share">Поделиться · QR</button>
+    <button class="btn" id="calendar">Календарь</button>
+    <small>${offline ? 'Офлайн' : 'Проверено'} · ${new Date(checked).toLocaleString('ru-RU', { timeZone:'Europe/Minsk', day:'numeric', month:'short',hour:'2-digit',minute:'2-digit' })}</small></div>`
 
   app.querySelectorAll('.changes').forEach(animateDetails)
   const redraw = (motion = false) => {
+    if (motion) view.explicit = true
     const focused = document.activeElement
     const id = focused?.id
     const day = focused?.dataset?.day
@@ -524,6 +569,43 @@ function renderSchedule(kind, data, view) {
       const replacement = day ? app.querySelector(`[data-day="${day}"]`) : id ? document.getElementById(id) : null
       if (replacement) replacement.focus({ preventScroll: true })
     }
+  }
+  const go = date => {
+    if (!date || !weeks.includes(mondayOf(date))) return
+    view.week = mondayOf(date)
+    view.day = date
+    if (session) view.mode = 'all'
+    redraw(true)
+  }
+  app.onclick = event => {
+    const target = event.target.closest('[data-jump]')
+    if (target) {
+      go(target.dataset.jump)
+      app.querySelector('.timetable')?.scrollIntoView({ block: 'start' })
+    }
+  }
+  app.querySelectorAll('[data-mode]').forEach(button => button.onclick = () => {
+    view.mode = button.dataset.mode
+    if (view.mode === 'session') metric('session')
+    redraw(true)
+  })
+  const subgroup = app.querySelector('#sub')
+  if (subgroup) subgroup.onchange = () => { store.set('sub:' + data.id, subgroup.value); redraw() }
+  app.querySelector('#share').onclick = () => shareSchedule(kind, data, view)
+  app.querySelector('#calendar').onclick = () => calendarDialog(kind, data, sub)
+  app.querySelector('#more').onclick = () => scheduleActions(kind, data, view, allLessons, sub, go, redraw)
+  const table = app.querySelector('.timetable')
+  let touch
+  table.ontouchstart = e => { touch = e.touches.length === 1 ? e.touches[0] : null }
+  table.ontouchend = e => {
+    if (!touch || e.touches.length) return
+    const dx = touch.clientX - e.changedTouches[0].clientX
+    const dy = touch.clientY - e.changedTouches[0].clientY
+    if (Math.abs(dx) > Math.max(55, 2 * Math.abs(dy))) go(addDays(view.day, Math.sign(dx)))
+  }
+  if (view.explicit) {
+    const base = location.hash.split('?')[0]
+    history.replaceState(null, '', base + '?date=' + view.day)
   }
   app.querySelector('#today').onclick = () => {
     view.week = mondayOf(minskNow().date)
@@ -554,7 +636,7 @@ function renderSchedule(kind, data, view) {
   const mineButton = app.querySelector('#mine')
   if (mineButton)
     mineButton.onclick = () => {
-      store.set('my', isMine ? null : { kind, id: data.id })
+      toggleFavorite(kind, data.id)
       redraw(true)
     }
   clearInterval(timer)
@@ -562,7 +644,10 @@ function renderSchedule(kind, data, view) {
   timer = setInterval(() => {
     const current = minskNow()
     if (current.date !== renderedDate) {
-      view.week = null; view.day = null
+      view.week = null
+      view.day = null
+      view.explicit = false
+      history.replaceState(null, '', location.hash.split('?')[0])
       const top = window.scrollY
       redraw()
       window.scrollTo(0, top)
@@ -587,7 +672,9 @@ async function route(keepScroll = false) {
   clearInterval(timer)
   hideResults()
   input.value = ''
-  const [, kind, rawId] = location.hash.replace(/^#/, '').split('/')
+  const [path, query] = location.hash.replace(/^#/, '').split('?')
+  const [, kind, rawId] = path.split('/')
+  app.onclick = null
   try {
     const id = rawId ? decodeURIComponent(rawId) : ''
     document.querySelectorAll('[data-nav]').forEach(item => {
@@ -611,7 +698,13 @@ async function route(keepScroll = false) {
       app.innerHTML = '<p class="loading">Загрузка…</p>'
       const data = await getJson(`data/${kind}/${encodeURIComponent(id)}.json`)
       if (version !== routeVersion) return
-      renderSchedule(kind, data, views.get(`${kind}/${data.id}`) || {})
+      const view = views.get(`${kind}/${data.id}`) || {}
+      if (query) {
+        view.linkDate = new URLSearchParams(query).get('date')
+        if (keepScroll !== true) view.mode = 'all'
+      }
+      renderSchedule(kind, data, view)
+      if (keepScroll !== true) window.raspMetric?.(kind)
       animateContent()
       window.scrollTo(0, scrollTop)
       return
@@ -636,8 +729,8 @@ window.addEventListener('hashchange', route)
 window.addEventListener('online', () => { refreshIndex = true; route(true) })
 window.addEventListener('offline', () => { offline = true; route(true) })
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden) { refreshIndex = true; route(true) }
+  if (!document.hidden && !document.querySelector('dialog[open]')) { refreshIndex = true; route(true) }
 })
-setInterval(() => { if (!document.hidden && navigator.onLine) { refreshIndex = true; route(true) } }, 5 * 60000)
+setInterval(() => { if (!document.hidden && navigator.onLine && !document.querySelector('dialog[open]')) { refreshIndex = true; route(true) } }, 5 * 60000)
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {})
 route()

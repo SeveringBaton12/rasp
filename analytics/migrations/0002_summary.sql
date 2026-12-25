@@ -1,0 +1,20 @@
+CREATE TABLE daily (
+  day TEXT PRIMARY KEY,
+  visitors INTEGER NOT NULL,
+  opens INTEGER NOT NULL,
+  buckets TEXT NOT NULL
+) WITHOUT ROWID;
+
+CREATE TABLE usage (
+  day TEXT NOT NULL,
+  feature TEXT NOT NULL,
+  total INTEGER NOT NULL,
+  PRIMARY KEY (day, feature)
+) WITHOUT ROWID;
+
+CREATE TABLE health (
+  id INTEGER PRIMARY KEY,
+  checked INTEGER NOT NULL,
+  message TEXT NOT NULL,
+  dispatched INTEGER NOT NULL
+);

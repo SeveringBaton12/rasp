@@ -5,6 +5,7 @@ compatibility_flags = ["nodejs_compat"]
 preview_urls = false
 
 [vars]
+INDEX_URL = "https://severingbaton12.github.io/rasp/data/index.json"
 SITE_ORIGIN = "https://severingbaton12.github.io"
 
 [assets]
@@ -13,7 +14,7 @@ binding = "ASSETS"
 run_worker_first = true
 
 [triggers]
-crons = ["15 21 * * *"]
+crons = ["15 21 * * *", "37 * * * *"]
 
 [[d1_databases]]
 binding = "DB"

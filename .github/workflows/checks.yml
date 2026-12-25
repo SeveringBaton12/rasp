@@ -14,8 +14,8 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: 24
       - name: Regression and syntax checks
@@ -24,6 +24,7 @@ jobs:
           node tests/test_app.mjs
           node --test tests/test_analytics.mjs
           node --check docs/app.js
+          node --check docs/tools.js
           node --check docs/analytics.js
           node --check analytics/public/panel.js
           node --check docs/sw.js

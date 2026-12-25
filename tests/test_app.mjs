@@ -38,3 +38,21 @@ await first
 assert.deepEqual(Array.from(context.screens), ['B'])
 assert.ok(!vm.runInContext('app.innerHTML', context).includes('class="error"'))
 console.log('PASS: changed rooms, unchanged lessons, normalized search, overlapping navigation')
+
+vm.runInContext(fs.readFileSync(new URL('../docs/tools.js', import.meta.url), 'utf8'), context)
+vm.runInContext(`
+  const block = {d:'2027-01-05', type:'exam', s:'08:30', e:'10:05', n:1, room:'101'}
+  const block2 = {...block, s:'10:25', e:'12:00', n:2}
+  const merged = examBlocks([block,block2])
+  if (merged.length !== 1 || merged[0].e !== '12:00') throw Error('Exam split')
+  if (examBlocks([block,{...block2, room:'202'}]).length !== 2) throw Error('Different exam rooms')
+  if (!matchesSub(block,'Г-1-1') || matchesSub({...block,sub:'Г-1-2'},'Г-1-1')) throw Error('Subgroup filter')
+  store.set('my', {kind:'g',id:'legacy'})
+  toggleFavorite('g','second')
+  if (favorites().length !== 2) throw Error('Lost previous favorite')
+  toggleFavorite('g','second')
+  if (store.get('my').id !== 'legacy') throw Error('Wrong default')
+  minskNow = () => ({ date:'2027-01-04', minutes:480 })
+  const card = nowCard('g', [{...block,sub:'Г-1-1'}, {...block,sub:'Г-1-2',room:'202'}])
+  if (!card.includes('101') || !card.includes('202')) throw Error('Parallel lesson lost')
+`, context)

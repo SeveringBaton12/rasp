@@ -13,6 +13,7 @@ test('private statistics deduplicate browsers, count openings and use Minsk date
   const sqlite = new DatabaseSync(':memory:')
   t.after(() => sqlite.close())
   sqlite.exec(readFileSync(new URL('../analytics/migrations/0001_visitors.sql', import.meta.url), 'utf8'))
+  sqlite.exec(readFileSync(new URL('../analytics/migrations/0002_summary.sql', import.meta.url), 'utf8'))
   const env = {
     ADMIN_TOKEN: token,
     SITE_ORIGIN: site,
@@ -71,8 +72,17 @@ test('private statistics deduplicate browsers, count openings and use Minsk date
 
   now += 180001
   assert.equal((await (await read(auth)).json()).online, 0)
-  sqlite.exec("INSERT INTO visitors VALUES ('2026-01-01', 'expired', 0, 1)")
+  sqlite.exec("INSERT INTO visitors VALUES ('2025-01-01', 'expired', 0, 1)")
+  assert.equal((await post('f:session'.padEnd(38))).status, 204)
+  assert.equal((await post('f:unknown'.padEnd(38))).status, 400)
   await worker.scheduled(null, env)
+  await worker.scheduled(null, env)
+  const detail = await worker.fetch(new Request(base + '/api/insights', {headers:auth}), env)
+  const info = await detail.json()
+  assert.equal(info.repeatVisitors, 1)
+  assert.equal(info.year, 2)
+  assert.equal(info.usage[0].total, 1)
+  assert.ok(!JSON.stringify(info).includes(first))
   assert.equal(sqlite.prepare("SELECT COUNT(*) AS found FROM visitors WHERE visitor = 'expired'").get().found, 0)
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS found FROM visitors').get().found, 3)
 })

@@ -225,6 +225,108 @@ def room_key(room):
     return slug(room.replace('корпус', 'к').replace('ауд.', '').replace(',', ' '))
 
 
+BELLS = ['08:30', '10:25', '12:30', '14:20', '16:05', '17:50', '19:35']
+
+
+def crawl_sessions():
+    root = 'full_time/session/'
+    listing = fetch(root + 'index.html')
+    faculties = re.findall(r'<a href="([^"]+/index\.html)" class="faculty-link"', listing)
+    counts = re.findall(r'class="faculty-count">\s*(\d+)', listing)
+    result = {}
+    for path in faculties:
+        folder = html.unescape(path.rsplit('/', 1)[0])
+        page = fetch(root + html.unescape(path))
+        entries = re.findall(r'<a href="([^"]+)" class="group-link">\s*<span class="group-name">([^<]+)</span>', page)
+        if not entries:
+            raise ValueError(f'empty session faculty: {folder}')
+        for href, name in entries:
+            # The displayed name can differ from the filename.
+            key = (folder, text(name))
+            if key in result:
+                raise ValueError(f'duplicate session: {name}')
+            result[key] = root + folder + '/' + html.unescape(href)
+    if not result or (counts and sum(map(int, counts)) != len(result)):
+        raise ValueError('incomplete session directory')
+    return result
+
+
+def parse_session(page):
+    period = period_of(page)
+    if not period:
+        raise ValueError('session period missing')
+    lessons = []
+    for _, card in blocks(page, 'day-card'):
+        match = re.search(r'class="date">[^<]*?(\d{2}\.\d{2}\.\d{4})', card)
+        date = dt.datetime.strptime(match[1], '%d.%m.%Y').date()
+        if not period[0] <= date <= period[1]:
+            raise ValueError('session date outside published period')
+        for opening, event in blocks(card, 'event'):
+            if 'class="event"' not in opening:
+                continue
+            raw = text(blocks(event, 'event-time')[0][1])
+            times = re.fullmatch(r'(\d{1,2}:\d\d)\s*[–—-]\s*(\d{1,2}:\d\d)(.*)', raw)
+            kind = re.search(r'class="event-kind kind-([a-z_]+)">([^<]+)', event)
+            if not times or not kind:
+                raise ValueError(f'unknown session format: {raw}')
+            start, end = times[1].zfill(5), times[2].zfill(5)
+            if start not in BELLS or end <= start:
+                raise ValueError(f'unknown session time: {raw}')
+            info = [text(s) for s in re.findall(r'<span>(.*?)</span>', event, re.S)]
+            def field(icon):
+                return next((line[len(icon):].strip() for line in info if line.startswith(icon)), '')
+            lessons.append(dict(d=date.isoformat(), n=BELLS.index(start) + 1, s=start, e=end,
+                                type=kind[1], label=TYPES.get(kind[1], text(kind[2])),
+                                subj=text(blocks(event, 'event-discipline')[0][1]),
+                                teacher=field('👤'), room=field('📍'), sub=field('👥'),
+                                note=times[3].strip(' ·'), session=True))
+    if not lessons or len(lessons) != page.count('class="event"'):
+        raise ValueError('incomplete session page')
+    return period, lessons
+
+
+def merge_session(group, period, events):
+    a, b = group['period_dates']
+    group['period_dates'] = min(a, period[0]), max(b, period[1])
+    def identity(l):
+        return tuple(l[key] for key in ('d', 's', 'e', 'type', 'subj', 'teacher', 'room', 'sub'))
+    existing = {identity(l): l for l in group['lessons']}
+    for event in events:
+        key = identity(event)
+        if key in existing:
+            existing[key].update(session=True, note=event['note'])
+        else:
+            group['lessons'].append(event)
+            existing[key] = event
+
+
+def supplement_rooms(rooms, teachers):
+    # A teacher may teach a group absent from the current group directory.
+    for teacher in teachers:
+        for lesson in teacher['lessons']:
+            key = lesson.get('rid')
+            if not key:
+                continue
+            room = rooms.setdefault(key, {'id': key, 'name': lesson['room'], 'lessons': {}})
+            teacher_name = short_name(teacher['name'])
+            spot = (lesson['d'], lesson['s'], lesson['subj'], teacher_name)
+            entry = room['lessons'].get(spot)
+            if entry is None:
+                # The teacher directory sometimes inserts a number into initials.
+                def plain(value):
+                    return re.sub(r'[.\s]', '', value.casefold())
+                entry = next((v for k, v in room['lessons'].items()
+                              if k[:3] == spot[:3] and plain(k[3]) == plain(teacher_name)), None)
+            if entry is None:
+                entry = {k: lesson[k] for k in ('d', 'n', 's', 'e', 'subj', 'type', 'label')}
+                entry.update(teacher=teacher_name, tid=teacher['id'], groups=[])
+                room['lessons'][spot] = entry
+            tags = (lesson['sub'] or lesson['groups']).split(',')
+            for tag in map(str.strip, tags):
+                if tag and tag not in entry['groups']:
+                    entry['groups'].append(tag)
+
+
 def main():
     started = time.time()
     home = fetch('index.html')
@@ -252,11 +354,21 @@ def main():
     teachers = crawl_teachers()
     print(f'found {len(groups)} groups, {len(teachers)} teachers')
 
+    sessions = crawl_sessions() if 'full_time/session/index.html' in home else {}
+    for group in groups:
+        if group.get('form') == 'full':
+            path = sessions.pop((group['faculty'], group['name']), None)
+            if path:
+                group['session_path'] = path
+    if sessions:
+        raise ValueError(f'unmatched session groups: {list(sessions)}')
     failures = []
 
     def load(item, parser):
         try:
             item['period_dates'], item['lessons'] = parser(fetch(item['path']))
+            if item.get('session_path'):
+                merge_session(item, *parse_session(fetch(item['session_path'])))
         except Exception as error:  # noqa: BLE001 - one bad page must not stop the sync
             failures.append(f'{item["path"]}: {error}')
             item['lessons'] = None
@@ -275,6 +387,8 @@ def main():
         problems.append('no groups or no teachers parsed')
     if sum(len(g['lessons']) for g in groups) < 500:
         problems.append('fewer than 500 lessons in total')
+    if previous and len(teachers) < MIN_SHARE * len(previous.get('teachers', [])):
+        problems.append('too few teachers')
     if previous and len(groups) < MIN_SHARE * len(previous.get('groups', [])):
         problems.append(f'{len(groups)} groups, {len(previous["groups"])} last time')
     if failures:
@@ -316,6 +430,8 @@ def main():
                 entry = room['lessons'].setdefault(spot, {
                     k: lesson[k] for k in ('d', 'n', 's', 'e', 'subj', 'type', 'label', 'teacher')
                 } | {'groups': [], 'tid': lesson.get('tid', '')})
+                if lesson.get('note'):
+                    entry['note'] = lesson['note']
                 tag = lesson['sub'] or group['name']
                 if tag not in entry['groups']:
                     entry['groups'].append(tag)
@@ -326,6 +442,7 @@ def main():
             if lesson['room']:
                 lesson['rid'] = room_key(lesson['room'])
 
+    supplement_rooms(rooms, teachers)
     out = tempfile.mkdtemp(prefix='rasp-')
     for folder in ('g', 't', 'r'):
         os.makedirs(os.path.join(out, folder))
@@ -342,6 +459,7 @@ def main():
         write(f'g/{group["id"]}.json', {
             'id': group['id'], 'name': group['name'], 'form': group['form'], 'faculty': group['faculty'],
             'course': group['course'], 'period': iso(group['period_dates']), 'label': group['period'],
+            'sessionSource': BASE + urllib.parse.quote(group['session_path']) if group.get('session_path') else '',
             'subs': subs, 'lessons': group['lessons'], 'source': BASE + urllib.parse.quote(group['path']),
         })
     for teacher in teachers:
@@ -354,6 +472,13 @@ def main():
         lessons = sorted(room['lessons'].values(), key=lambda l: (l['d'], l['s']))
         write(f'r/{room["id"]}.json', {'id': room['id'], 'name': room['name'], 'lessons': lessons})
 
+    busy = {}
+    for key, room in rooms.items():
+        for lesson in room['lessons'].values():
+            busy.setdefault(lesson['d'], {}).setdefault(lesson['n'], set()).add(key)
+    coverage = [t['period_dates'] for t in teachers]
+    write('busy.json', {'from': max(a for a, _ in coverage).isoformat(),
+                        'to': min(b for _, b in coverage).isoformat(), 'dates': {d: {n: sorted(ids) for n, ids in slots.items()} for d, slots in busy.items()}})
     write('index.json', {
         'generated': generated,
         'synced': dt.datetime.now(dt.timezone.utc).isoformat(timespec='seconds'),
@@ -367,6 +492,7 @@ def main():
             for t in sorted(teachers, key=lambda t: t['name'])
         ],
         'rooms': sorted(({'id': r['id'], 'name': r['name']} for r in rooms.values()), key=lambda r: r['name']),
+        'sessionGroups': sum('session_path' in g for g in groups),
         'skipped': failures,
     })
 

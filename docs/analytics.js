@@ -14,6 +14,11 @@
     return
   }
 
+  window.raspMetric = name => {
+    if (!navigator.onLine) return
+    fetch(endpoint, { method:'POST', credentials:'omit', referrerPolicy:'no-referrer',
+      body:('f:' + name).padEnd(38), keepalive:true }).catch(() => {})
+  }
   let opened = false
   let pending = false
   let lastSent = -Infinity
@@ -29,6 +34,7 @@
         signal: AbortSignal.timeout(10000),
       })
       if (response.ok) {
+        if (!opened) window.raspMetric(matchMedia('(pointer:coarse)').matches ? 'mobile' : 'desktop')
         opened = true
         lastSent = performance.now()
       }

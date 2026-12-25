@@ -28,7 +28,7 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7.0.1
 
       - name: Regression checks
         run: |
@@ -38,7 +38,7 @@ jobs:
           node --check docs/tools.js
           node --check docs/sw.js
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6.1.0
         with:
           path: docs/data
           key: timetable-session-v1-${{ github.run_id }}-${{ github.run_attempt }}
@@ -85,13 +85,13 @@ jobs:
           ))
           PY
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@v5.0.1
         with:
           path: docs
 
       - id: deploy
         continue-on-error: true
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5.0.1
 
       - name: Wait for Pages artifact
         if: steps.deploy.outcome == 'failure'
@@ -99,4 +99,4 @@ jobs:
 
       - id: retry
         if: steps.deploy.outcome == 'failure'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5.0.1

@@ -1,5 +1,5 @@
 'use strict'
-const CACHE = 'rasp-offline-v4'
+const CACHE = 'rasp-offline-v5'
 const BASE = new URL('.', self.location.href)
 const SHELL = ['', 'index.html', 'style.css', 'tools.js', 'vendor/qrcode.js', 'icon-192.png', 'icon-512.png', 'app.js', 'analytics.js', 'icon.svg', 'manifest.webmanifest']
 self.addEventListener('install', event => {

@@ -188,7 +188,7 @@ function response(status, headers = {}) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url)
     if (pathname === '/event') {
       if (request.method !== 'POST') return response(405, { Allow: 'POST' })
@@ -200,7 +200,11 @@ export default {
     if (request.method !== 'GET') return response(405, { Allow: 'GET' })
     if (pathname === '/api/stats' || pathname === '/api/insights') {
       if (!authorized(request, env.ADMIN_TOKEN)) return response(401)
-      return Response.json(await (pathname === '/api/stats' ? stats : insights)(env.DB, Date.now()), {
+      const now = Date.now()
+      const data = await (pathname === '/api/stats' ? stats : insights)(env.DB, now)
+      if (pathname === '/api/insights' && ctx && env.INDEX_URL && (!data.health || now - data.health.checked > 90 * 60000))
+        ctx.waitUntil(monitor(env, now))
+      return Response.json(data, {
         headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
       })
     }

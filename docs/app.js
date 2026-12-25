@@ -339,11 +339,12 @@ function renderHome(tab) {
     </div>
     ${shortcuts()}
     <div class="tools home-tools"><button class="btn" id="free">Свободные аудитории</button>
-    <button class="btn" id="install">Установить приложение</button><button class="btn" id="map">Корпуса на карте</button></div>
+    <button class="btn on" id="widget">Виджет Android</button><button class="btn" id="install">Установить сайт</button><button class="btn" id="map">Корпуса на карте</button></div>
     <div class="tabs" role="tablist">${tabs
       .map(([id, label]) => `<button class="tab" role="tab" aria-selected="${id === tab}" data-tab="${id}">${label}</button>`)
       .join('')}</div>
     <div class="directory-body">${body}</div>`
+  app.querySelector('#widget').onclick = widgetDialog
   app.querySelector('#install').onclick = installSite
   app.querySelector('#map').onclick = campusMap
   app.querySelector('#free').onclick = () => freeRooms()

@@ -181,6 +181,16 @@ function compareGroups(data, lessons, day) {
 let installPrompt
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e })
 window.addEventListener('appinstalled', () => { installPrompt = null; metric('install') })
+function widgetDialog() {
+  const repo = 'https://github.com/SeveringBaton12/rasp-widget'
+  modal('Виджет для Android', `<p>Ближайшая пара, время и аудитория прямо на рабочем столе. Для Android 8 и новее.</p>
+    <div class="tools"><a class="btn on" href="${repo}/releases/latest/download/pairs-widget.apk" rel="noreferrer">Скачать APK с GitHub ↓</a>
+    <a class="btn" href="${repo}" target="_blank" rel="noopener noreferrer">Исходный код ↗</a></div>
+    <p>После установки удерживайте свободное место на рабочем столе. Откройте «Виджеты», выберите «пары. · БРУ» и укажите группу и подгруппу.</p>
+    <p>Виджет обновляется примерно раз в 30 минут. При нажатии открывается сайт.</p>
+    <a href="${repo}/releases/latest" target="_blank" rel="noopener noreferrer">Версия и контрольная сумма ↗</a>`)
+}
+
 function installSite() {
   if (installPrompt) {
     installPrompt.prompt()
@@ -206,7 +216,7 @@ function scheduleActions(kind, data, view, lessons, sub, go, redraw) {
     <button id="share-link">Поделиться · QR-код</button><button id="feed">Календарь и напоминания</button>
     ${kind === 'g' ? '<button id="compare">Сравнить с другой группой</button>' : ''}
     <button id="rooms">Свободные аудитории</button><button id="campus">Корпуса на карте</button>
-    <button id="install">Установить приложение</button></div>
+    <button id="widget">Виджет Android · скачать APK</button><button id="install">Установить сайт</button></div>
     ${data.source ? `<p><a href="${esc(data.source)}" target="_blank" rel="noopener">Открыть источник БРУ ↗</a></p>` : ''}`)
   const date = box.querySelector('input')
   date.onchange = () => {
@@ -225,7 +235,7 @@ function scheduleActions(kind, data, view, lessons, sub, go, redraw) {
     feed: () => calendarDialog(kind, data, sub),
     compare: () => compareGroups(data, lessons, view.day),
     rooms: () => freeRooms(view.day),
-    campus: campusMap, install: installSite,
+    campus: campusMap, install: installSite, widget: widgetDialog,
   }
   box.querySelector('.action-list').onclick = e => {
     if (actions[e.target.id]) {

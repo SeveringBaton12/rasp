@@ -70,7 +70,9 @@ node --check docs/sw.js
 
 ### Виджет Android
 
-В каталоге `widget` находится отдельный виджет для Android 8 и новее. Для отладочной сборки запустите `widget/build.sh` с JDK 17, Android SDK 36, Build Tools 36.0.0 и Python 3. Сборка создаёт локальный отладочный ключ и файл `widget/pairs-debug.apk`. Ключ для выпуска не используется.
+[Скачать APK с GitHub](https://github.com/SeveringBaton12/rasp-widget/releases/latest/download/pairs-widget.apk) · [Исходники и инструкция по проверке](https://github.com/SeveringBaton12/rasp-widget) · [Версии и контрольные суммы](https://github.com/SeveringBaton12/rasp-widget/releases)
+
+Виджет для Android 8 и новее живёт в отдельном репозитории. На сайте откройте «Виджет Android» в каталоге или в меню «•••» на странице расписания.
 
 Виджет добавляется из меню рабочего стола. Введите название группы, затем выберите подгруппу. При нажатии открывается сайт. Android запрашивает обновление раз в 30 минут и может задержать его в режиме энергосбережения. При ошибке сети виджет помечает сохранённые данные как офлайн.
 
